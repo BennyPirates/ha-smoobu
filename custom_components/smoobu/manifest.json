@@ -1,0 +1,12 @@
+{
+  "domain": "smoobu",
+  "name": "Smoobu",
+  "codeowners": ["@BennyPirates"],
+  "config_flow": true,
+  "documentation": "https://github.com/BennyPirates/ha-smoobu",
+  "integration_type": "hub",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/BennyPirates/ha-smoobu/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

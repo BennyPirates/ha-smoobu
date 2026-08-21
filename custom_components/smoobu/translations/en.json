@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Smoobu",
+        "description": "Create an HMAC API key in Smoobu under Settings → Advanced → API Keys.",
+        "data": {
+          "api_key": "API key",
+          "api_secret": "API secret"
+        }
+      },
+      "apartment": {
+        "title": "Select apartment",
+        "description": "Choose the Smoobu apartment to expose in Home Assistant.",
+        "data": {
+          "apartment_id": "Apartment"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The API key or secret was rejected.",
+      "cannot_connect": "Unable to connect to Smoobu.",
+      "no_apartments": "No apartments were returned by Smoobu."
+    },
+    "abort": {
+      "already_configured": "This apartment is already configured."
+    }
+  }
+}

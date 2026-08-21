@@ -1,0 +1,267 @@
+"""Async Smoobu API client and reservation-domain helpers."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from urllib.parse import urlencode
+
+try:
+    from aiohttp import ClientError
+except ImportError:  # pragma: no cover - Home Assistant supplies aiohttp.
+
+    class ClientError(Exception):
+        """Fallback used when pure library tests run without Home Assistant."""
+
+
+from .const import APARTMENTS_PATH, API_BASE_URL, RESERVATIONS_PATH
+
+
+class SmoobuError(Exception):
+    """Base error for Smoobu communication or response parsing."""
+
+
+class SmoobuAuthError(SmoobuError):
+    """Authentication was rejected by Smoobu."""
+
+
+@dataclass(frozen=True, slots=True)
+class Apartment:
+    """An apartment returned by Smoobu."""
+
+    id: int
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class Reservation:
+    """The non-sensitive reservation fields needed by Home Assistant."""
+
+    id: int
+    apartment_id: int
+    arrival: date
+    departure: date
+    kind: str
+    blocked: bool
+
+
+@dataclass(frozen=True, slots=True)
+class OccupancyData:
+    """Derived apartment occupancy and automation dates."""
+
+    occupied: bool
+    current_reservation: Reservation | None
+    next_arrival: date | None
+    next_departure: date | None
+
+
+def build_signature(
+    method: str,
+    path: str,
+    query: Mapping[str, str],
+    timestamp: str,
+    nonce: str,
+    body: bytes,
+    api_key: str,
+    api_secret: str,
+) -> str:
+    """Create the HMAC-SHA256 signature required by Smoobu."""
+    query_string = urlencode(sorted(query.items()))
+    body_hash = hashlib.sha256(body).hexdigest()
+    canonical = "\n".join(
+        (
+            method.upper(),
+            path,
+            query_string,
+            timestamp,
+            nonce,
+            body_hash,
+            api_key,
+        )
+    )
+    digest = hmac.new(
+        api_secret.encode("utf-8"), canonical.encode("utf-8"), hashlib.sha256
+    ).digest()
+    return base64.b64encode(digest).decode("ascii")
+
+
+def _timestamp() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _parse_date(value: Any) -> date:
+    if not isinstance(value, str):
+        raise SmoobuError("Smoobu returned a reservation without a valid date")
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError as error:
+        raise SmoobuError(
+            "Smoobu returned a reservation with an invalid date"
+        ) from error
+
+
+def _int_value(value: Any, description: str) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError) as error:
+        raise SmoobuError(f"Smoobu returned an invalid {description}") from error
+
+
+def _parse_reservation(payload: Mapping[str, Any]) -> Reservation:
+    apartment = payload.get("apartment")
+    if not isinstance(apartment, Mapping):
+        raise SmoobuError("Smoobu returned a reservation without an apartment")
+    return Reservation(
+        id=_int_value(payload.get("id"), "reservation id"),
+        apartment_id=_int_value(apartment.get("id"), "apartment id"),
+        arrival=_parse_date(payload.get("arrival")),
+        departure=_parse_date(payload.get("departure")),
+        kind=str(payload.get("type", "reservation")),
+        blocked=bool(payload.get("is-blocked-booking", False)),
+    )
+
+
+def calculate_occupancy(
+    reservations: list[Reservation], apartment_id: int, today: date
+) -> OccupancyData:
+    """Calculate occupancy using Smoobu's date-based rental interval."""
+    relevant = sorted(
+        (
+            reservation
+            for reservation in reservations
+            if reservation.apartment_id == apartment_id
+            and reservation.kind != "cancellation"
+            and not reservation.blocked
+            and reservation.departure > reservation.arrival
+        ),
+        key=lambda reservation: (reservation.arrival, reservation.id),
+    )
+    current = next(
+        (
+            reservation
+            for reservation in relevant
+            if reservation.arrival <= today < reservation.departure
+        ),
+        None,
+    )
+    future = next(
+        (reservation for reservation in relevant if reservation.arrival >= today), None
+    )
+    if current:
+        departure = current.departure
+    elif future:
+        departure = future.departure
+    else:
+        departure = None
+    return OccupancyData(
+        occupied=current is not None,
+        current_reservation=current,
+        next_arrival=future.arrival if future else None,
+        next_departure=departure,
+    )
+
+
+class SmoobuClient:
+    """Small read-only client for the Smoobu HMAC API."""
+
+    def __init__(
+        self,
+        session: Any,
+        api_key: str,
+        api_secret: str,
+        base_url: str = API_BASE_URL,
+    ) -> None:
+        self._session = session
+        self._api_key = api_key
+        self._api_secret = api_secret
+        self._base_url = base_url.rstrip("/")
+
+    async def _get_json(
+        self, path: str, query: Mapping[str, str] | None = None
+    ) -> Mapping[str, Any]:
+        query = query or {}
+        timestamp = _timestamp()
+        nonce = str(uuid.uuid4())
+        body = b""
+        headers = {
+            "X-API-Key": self._api_key,
+            "X-Timestamp": timestamp,
+            "X-Nonce": nonce,
+            "X-Signature": build_signature(
+                "GET",
+                path,
+                query,
+                timestamp,
+                nonce,
+                body,
+                self._api_key,
+                self._api_secret,
+            ),
+        }
+        try:
+            async with self._session.get(
+                f"{self._base_url}{path}", params=query, headers=headers
+            ) as response:
+                if response.status == 401:
+                    raise SmoobuAuthError("Smoobu rejected the API credentials")
+                if response.status >= 400:
+                    raise SmoobuError(f"Smoobu returned HTTP {response.status}")
+                payload = await response.json(content_type=None)
+        except (ClientError, TimeoutError) as error:
+            raise SmoobuError("Unable to connect to Smoobu") from error
+        if not isinstance(payload, Mapping):
+            raise SmoobuError("Smoobu returned an unexpected response")
+        return payload
+
+    async def async_get_apartments(self) -> list[Apartment]:
+        payload = await self._get_json(APARTMENTS_PATH)
+        raw_apartments = payload.get("apartments", payload.get("data", []))
+        if not isinstance(raw_apartments, list):
+            raise SmoobuError("Smoobu returned an unexpected apartment list")
+        apartments: list[Apartment] = []
+        for raw in raw_apartments:
+            if not isinstance(raw, Mapping):
+                continue
+            apartments.append(
+                Apartment(
+                    id=_int_value(raw.get("id"), "apartment id"),
+                    name=str(raw.get("name") or f"Apartment {raw.get('id')}"),
+                )
+            )
+        return apartments
+
+    async def async_get_reservations(
+        self, apartment_id: int, today: date
+    ) -> list[Reservation]:
+        query: dict[str, str] = {
+            "apartmentId": str(apartment_id),
+            "excludeBlocked": "true",
+            "from": (today - timedelta(days=1)).isoformat(),
+            "pageSize": "100",
+            "showCancellation": "false",
+            "to": (today + timedelta(days=366)).isoformat(),
+        }
+        reservations: list[Reservation] = []
+        page = 1
+        while True:
+            payload = await self._get_json(
+                RESERVATIONS_PATH, {**query, "page": str(page)}
+            )
+            raw_bookings = payload.get("bookings", [])
+            if not isinstance(raw_bookings, list):
+                raise SmoobuError("Smoobu returned an unexpected reservation list")
+            reservations.extend(
+                _parse_reservation(raw)
+                for raw in raw_bookings
+                if isinstance(raw, Mapping)
+            )
+            page_count = _int_value(payload.get("page_count", page), "page count")
+            if page >= page_count:
+                return reservations
+            page += 1
