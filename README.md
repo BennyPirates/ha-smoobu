@@ -13,10 +13,10 @@ timestamps for automations.
 2. Download **Smoobu** and restart Home Assistant.
 3. Go to **Settings → Devices & services → Add integration** and select
    **Smoobu**.
-4. Enter the Smoobu HMAC API key and secret, then select the apartment.
+4. Enter the Smoobu HMAC Label and Secret, then select the apartment.
 
 Create the HMAC credentials in Smoobu under **Settings → Advanced → API Keys**.
-The API secret is shown only once by Smoobu. Never put either credential in
+The Secret is shown only once by Smoobu. Never put either credential in
 GitHub, issue reports, or configuration backups that are not protected.
 
 ## Entities

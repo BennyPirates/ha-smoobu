@@ -1,7 +1,9 @@
 """Smoobu occupancy binary sensor."""
 
-from homeassistant.components.binary_sensor import BinarySensorEntity
-from homeassistant.const import BinarySensorDeviceClass
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+)
 
 from .entity import SmoobuEntity
 

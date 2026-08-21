@@ -3,10 +3,10 @@
     "step": {
       "user": {
         "title": "Connect to Smoobu",
-        "description": "Create an HMAC API key in Smoobu under Settings → Advanced → API Keys.",
+        "description": "Create HMAC credentials in Smoobu under Settings → Advanced → API Keys.",
         "data": {
-          "api_key": "API key",
-          "api_secret": "API secret"
+          "api_key": "Label",
+          "api_secret": "Secret"
         }
       },
       "apartment": {
@@ -18,7 +18,7 @@
       }
     },
     "error": {
-      "invalid_auth": "The API key or secret was rejected.",
+      "invalid_auth": "The Label or Secret was rejected.",
       "cannot_connect": "Unable to connect to Smoobu.",
       "no_apartments": "No apartments were returned by Smoobu."
     },
