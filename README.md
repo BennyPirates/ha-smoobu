@@ -1,8 +1,8 @@
 # Smoobu for Home Assistant
 
 Home Assistant custom integration for Smoobu reservations. It exposes whether
-the selected apartment is rented out, the current guest count, and the current
-and next two reservations.
+the selected apartment is rented out, guest records and messages for the
+focused reservation, and the current and next two reservations.
 
 ## Install with HACS
 
@@ -25,16 +25,23 @@ GitHub, issue reports, or configuration backups that are not protected.
   the current date.
 - `sensor.<apartment>_rental_status`: `Rented out` or `Vacant` for display.
 - `sensor.<apartment>_guests`: current guests from the active Smoobu reservation;
-  adults, children, guest name, and reservation ID are attributes.
+  or guests from the next reservation when vacant. Adults, children, guest
+  name, and reservation ID are attributes.
+- `sensor.<apartment>_guest`: the guest record for the active reservation, or
+  next reservation when vacant. Contact details and reservation dates are
+  attributes.
 - `sensor.<apartment>_upcoming_reservations`: number of current/future stays;
-  the `reservations` attribute contains up to three names, arrival dates,
-  departure dates, and guest counts.
+  the `reservations` attribute contains up to three names, guest records,
+  arrival dates, departure dates, and guest counts.
+- `sensor.<apartment>_messages`: number of messages in the focused reservation
+  conversation. The `messages` attribute contains the latest 20 messages.
 - `sensor.<apartment>_next_arrival`: next reservation arrival date/time.
 - `sensor.<apartment>_next_departure`: current reservation departure date/time.
 
 Cancelled reservations and Smoobu blocked bookings are ignored. Occupancy uses
 the date interval `[arrival, departure)`, so the apartment is considered vacant
-on the departure date.
+on the departure date. This integration only reads guest records and messages;
+it does not send messages or modify bookings.
 
 ## Development
 

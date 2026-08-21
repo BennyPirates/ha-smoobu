@@ -4,6 +4,8 @@ DOMAIN = "smoobu"
 API_BASE_URL = "https://login.smoobu.com"
 RESERVATIONS_PATH = "/api/reservations"
 APARTMENTS_PATH = "/api/apartments"
+GUESTS_PATH = "/api/guests"
+MESSAGES_PATH = "/api/reservations/{reservation_id}/messages"
 
 CONF_API_KEY = "api_key"
 CONF_API_SECRET = "api_secret"

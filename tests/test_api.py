@@ -168,6 +168,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                             "departure": "2026-08-25",
                             "apartment": {"id": 42, "name": "Apartment"},
                             "guest-name": "Harry Potter",
+                            "guestId": 156,
                             "adults": 2,
                             "children": 2,
                         }
@@ -206,6 +207,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual([reservation.id for reservation in reservations], [10, 11])
         self.assertEqual(reservations[0].guest_name, "Harry Potter")
+        self.assertEqual(reservations[0].guest_id, 156)
         self.assertEqual(reservations[0].guest_count, 4)
         self.assertEqual(len(session.calls), 2)
         url, query, headers = session.calls[0]
@@ -224,6 +226,44 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                 "usr_live_test",
                 "secret",
             ),
+        )
+
+    async def test_guest_record_and_messages_are_read(self):
+        session = FakeSession(
+            [
+                {
+                    "id": 156,
+                    "firstName": "Harry",
+                    "lastName": "Potter",
+                    "emails": ["harry@example.test"],
+                    "telephoneNumbers": ["+49123456789"],
+                    "notes": "Late arrival",
+                },
+                {
+                    "page_count": 1,
+                    "messages": [
+                        {
+                            "id": 1,
+                            "subject": "Welcome",
+                            "message": "Welcome to the apartment",
+                            "type": 2,
+                        }
+                    ],
+                },
+            ]
+        )
+        client = SmoobuClient(session, "usr_live_test", "secret")
+
+        guest = await client.async_get_guest(156)
+        messages = await client.async_get_messages(10)
+
+        self.assertEqual(guest.display_name, "Harry Potter")
+        self.assertEqual(guest.emails, ("harry@example.test",))
+        self.assertEqual(messages[0].subject, "Welcome")
+        self.assertEqual(messages[0].message_type, 2)
+        self.assertEqual(
+            session.calls[1][0],
+            "https://login.smoobu.com/api/reservations/10/messages",
         )
 
 

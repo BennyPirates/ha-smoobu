@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import timedelta
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import OccupancyData, SmoobuClient, SmoobuError, calculate_occupancy
+from .api import Guest, OccupancyData, SmoobuClient, SmoobuError, calculate_occupancy
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,4 +39,40 @@ class SmoobuCoordinator(DataUpdateCoordinator[OccupancyData]):
             )
         except SmoobuError as error:
             raise UpdateFailed(str(error)) from error
-        return calculate_occupancy(reservations, self.apartment_id, today)
+        data = calculate_occupancy(reservations, self.apartment_id, today)
+        guest_records: list[Guest] = []
+        for reservation in data.upcoming_reservations:
+            if reservation.guest_id is not None:
+                try:
+                    guest_records.append(
+                        await self.client.async_get_guest(reservation.guest_id)
+                    )
+                    continue
+                except SmoobuError as error:
+                    _LOGGER.warning(
+                        "Unable to fetch guest %s: %s", reservation.guest_id, error
+                    )
+            guest_records.append(
+                Guest(
+                    id=reservation.guest_id or reservation.id,
+                    first_name=reservation.guest_name,
+                )
+            )
+
+        messages = ()
+        if data.focus_reservation is not None:
+            try:
+                messages = tuple(
+                    await self.client.async_get_messages(data.focus_reservation.id)
+                )
+            except SmoobuError as error:
+                _LOGGER.warning(
+                    "Unable to fetch messages for reservation %s: %s",
+                    data.focus_reservation.id,
+                    error,
+                )
+        return replace(
+            data,
+            guest_records=tuple(guest_records),
+            messages=messages,
+        )

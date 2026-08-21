@@ -20,7 +20,13 @@ except ImportError:  # pragma: no cover - Home Assistant supplies aiohttp.
         """Fallback used when pure library tests run without Home Assistant."""
 
 
-from .const import APARTMENTS_PATH, API_BASE_URL, RESERVATIONS_PATH
+from .const import (
+    APARTMENTS_PATH,
+    API_BASE_URL,
+    GUESTS_PATH,
+    MESSAGES_PATH,
+    RESERVATIONS_PATH,
+)
 
 
 class SmoobuError(Exception):
@@ -40,6 +46,25 @@ class Apartment:
 
 
 @dataclass(frozen=True, slots=True)
+class Guest:
+    """A Smoobu guest record with contact details when available."""
+
+    id: int
+    first_name: str | None = None
+    last_name: str | None = None
+    company_name: str | None = None
+    emails: tuple[str, ...] = ()
+    telephone_numbers: tuple[str, ...] = ()
+    notes: str | None = None
+
+    @property
+    def display_name(self) -> str:
+        """Return the guest's best available display name."""
+        name = " ".join(part for part in (self.first_name, self.last_name) if part)
+        return name or self.company_name or "Guest"
+
+
+@dataclass(frozen=True, slots=True)
 class Reservation:
     """The non-sensitive reservation fields needed by Home Assistant."""
 
@@ -49,6 +74,7 @@ class Reservation:
     departure: date
     kind: str
     blocked: bool
+    guest_id: int | None = None
     guest_name: str | None = None
     adults: int = 0
     children: int = 0
@@ -68,6 +94,39 @@ class OccupancyData:
     next_arrival: date | None
     next_departure: date | None
     upcoming_reservations: tuple[Reservation, ...] = ()
+    guest_records: tuple[Guest, ...] = ()
+    messages: tuple[Message, ...] = ()
+
+    @property
+    def focus_reservation(self) -> Reservation | None:
+        """Return the active reservation, or the next one while vacant."""
+        return self.current_reservation or (
+            self.upcoming_reservations[0] if self.upcoming_reservations else None
+        )
+
+    @property
+    def focus_guest(self) -> Guest | None:
+        """Return the guest belonging to the active/next reservation."""
+        reservation = self.focus_reservation
+        if reservation is None:
+            return None
+        for candidate, guest in zip(
+            self.upcoming_reservations, self.guest_records, strict=False
+        ):
+            if candidate.id == reservation.id:
+                return guest
+        return None
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    """A read-only reservation message."""
+
+    id: int
+    subject: str | None = None
+    text: str | None = None
+    message_type: int | None = None
+    created_at: str | None = None
 
 
 def build_signature(
@@ -150,6 +209,9 @@ def _parse_reservation(payload: Mapping[str, Any]) -> Reservation:
         departure=_parse_date(payload.get("departure")),
         kind=str(payload.get("type", "reservation")),
         blocked=bool(payload.get("is-blocked-booking", False)),
+        guest_id=_optional_int_or_none(
+            payload.get("guestId", payload.get("guest_id", payload.get("guest-id")))
+        ),
         guest_name=guest_name,
         adults=_optional_int(payload.get("adults")),
         children=_optional_int(payload.get("children")),
@@ -183,7 +245,10 @@ def calculate_occupancy(
         (reservation for reservation in relevant if reservation.arrival >= today), None
     )
     upcoming = tuple(
-        reservation for reservation in relevant if reservation.departure >= today
+        reservation
+        for reservation in relevant
+        if (reservation.arrival <= today < reservation.departure)
+        or reservation.arrival >= today
     )[:3]
     if current:
         departure = current.departure
@@ -197,6 +262,58 @@ def calculate_occupancy(
         next_arrival=future.arrival if future else None,
         next_departure=departure,
         upcoming_reservations=upcoming,
+    )
+
+
+def _optional_int_or_none(value: Any) -> int | None:
+    """Parse an optional identifier without treating it as a guest count."""
+    if value in (None, ""):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _string_tuple(value: Any) -> tuple[str, ...]:
+    """Convert a Smoobu string list into a safe immutable tuple."""
+    if not isinstance(value, list):
+        return ()
+    return tuple(str(item).strip() for item in value if str(item).strip())
+
+
+def _parse_guest(payload: Mapping[str, Any], guest_id: int) -> Guest:
+    """Parse a Smoobu guest response."""
+    return Guest(
+        id=_optional_int_or_none(payload.get("id")) or guest_id,
+        first_name=str(payload["firstName"]).strip()
+        if payload.get("firstName")
+        else None,
+        last_name=str(payload["lastName"]).strip() if payload.get("lastName") else None,
+        company_name=str(payload["companyName"]).strip()
+        if payload.get("companyName")
+        else None,
+        emails=_string_tuple(payload.get("emails")),
+        telephone_numbers=_string_tuple(payload.get("telephoneNumbers")),
+        notes=str(payload["notes"]).strip() if payload.get("notes") else None,
+    )
+
+
+def _parse_message(payload: Mapping[str, Any]) -> Message:
+    """Parse one Smoobu reservation message."""
+    return Message(
+        id=_int_value(payload.get("id"), "message id"),
+        subject=str(payload["subject"]).strip() if payload.get("subject") else None,
+        text=(
+            str(payload.get("message") or payload.get("text_content") or "").strip()
+            or None
+        ),
+        message_type=_optional_int_or_none(payload.get("type")),
+        created_at=(
+            str(payload.get("created_at") or payload.get("created-at")).strip()
+            if payload.get("created_at") or payload.get("created-at")
+            else None
+        ),
     )
 
 
@@ -297,4 +414,35 @@ class SmoobuClient:
             page_count = _int_value(payload.get("page_count", page), "page count")
             if page >= page_count:
                 return reservations
+            page += 1
+
+    async def async_get_guest(self, guest_id: int) -> Guest:
+        """Fetch one guest record."""
+        payload = await self._get_json(f"{GUESTS_PATH}/{guest_id}")
+        raw_guest = payload.get("guest", payload)
+        if not isinstance(raw_guest, Mapping):
+            raise SmoobuError("Smoobu returned an unexpected guest record")
+        return _parse_guest(raw_guest, guest_id)
+
+    async def async_get_messages(self, reservation_id: int) -> list[Message]:
+        """Fetch the complete read-only conversation for a reservation."""
+        path = MESSAGES_PATH.format(reservation_id=reservation_id)
+        messages: list[Message] = []
+        page = 1
+        while True:
+            payload = await self._get_json(
+                path,
+                {"page": str(page), "onlyRelatedToGuest": "false"},
+            )
+            raw_messages = payload.get("messages", [])
+            if not isinstance(raw_messages, list):
+                raise SmoobuError("Smoobu returned an unexpected message list")
+            messages.extend(
+                _parse_message(raw) for raw in raw_messages if isinstance(raw, Mapping)
+            )
+            page_count = _int_value(
+                payload.get("page_count", page), "message page count"
+            )
+            if page >= page_count:
+                return messages
             page += 1
