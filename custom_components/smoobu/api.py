@@ -49,6 +49,14 @@ class Reservation:
     departure: date
     kind: str
     blocked: bool
+    guest_name: str | None = None
+    adults: int = 0
+    children: int = 0
+
+    @property
+    def guest_count(self) -> int:
+        """Return the total number of adults and children."""
+        return self.adults + self.children
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +67,7 @@ class OccupancyData:
     current_reservation: Reservation | None
     next_arrival: date | None
     next_departure: date | None
+    upcoming_reservations: tuple[Reservation, ...] = ()
 
 
 def build_signature(
@@ -113,10 +122,27 @@ def _int_value(value: Any, description: str) -> int:
         raise SmoobuError(f"Smoobu returned an invalid {description}") from error
 
 
+def _optional_int(value: Any) -> int:
+    """Parse an optional guest-count field without failing the reservation."""
+    if value in (None, ""):
+        return 0
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _parse_reservation(payload: Mapping[str, Any]) -> Reservation:
     apartment = payload.get("apartment")
     if not isinstance(apartment, Mapping):
         raise SmoobuError("Smoobu returned a reservation without an apartment")
+    guest_name = (
+        payload.get("guest-name")
+        or payload.get("guest_name")
+        or payload.get("guestName")
+    )
+    if guest_name is not None:
+        guest_name = str(guest_name).strip() or None
     return Reservation(
         id=_int_value(payload.get("id"), "reservation id"),
         apartment_id=_int_value(apartment.get("id"), "apartment id"),
@@ -124,6 +150,9 @@ def _parse_reservation(payload: Mapping[str, Any]) -> Reservation:
         departure=_parse_date(payload.get("departure")),
         kind=str(payload.get("type", "reservation")),
         blocked=bool(payload.get("is-blocked-booking", False)),
+        guest_name=guest_name,
+        adults=_optional_int(payload.get("adults")),
+        children=_optional_int(payload.get("children")),
     )
 
 
@@ -153,6 +182,9 @@ def calculate_occupancy(
     future = next(
         (reservation for reservation in relevant if reservation.arrival >= today), None
     )
+    upcoming = tuple(
+        reservation for reservation in relevant if reservation.departure >= today
+    )[:3]
     if current:
         departure = current.departure
     elif future:
@@ -164,6 +196,7 @@ def calculate_occupancy(
         current_reservation=current,
         next_arrival=future.arrival if future else None,
         next_departure=departure,
+        upcoming_reservations=upcoming,
     )
 
 

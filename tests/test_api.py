@@ -71,6 +71,9 @@ class OccupancyTests(unittest.TestCase):
             departure=date(2026, 8, 25),
             kind="reservation",
             blocked=False,
+            guest_name="Current Guest",
+            adults=2,
+            children=2,
         )
         self.upcoming = Reservation(
             id=11,
@@ -79,6 +82,9 @@ class OccupancyTests(unittest.TestCase):
             departure=date(2026, 9, 4),
             kind="reservation",
             blocked=False,
+            guest_name="Next Guest",
+            adults=2,
+            children=0,
         )
 
     def test_current_reservation_makes_apartment_occupied(self):
@@ -89,6 +95,10 @@ class OccupancyTests(unittest.TestCase):
         self.assertTrue(result.occupied)
         self.assertEqual(result.current_reservation, self.current)
         self.assertEqual(result.next_departure, date(2026, 8, 25))
+        self.assertEqual(result.current_reservation.guest_count, 4)
+        self.assertEqual(
+            [reservation.id for reservation in result.upcoming_reservations], [10, 11]
+        )
 
     def test_departure_date_is_vacant_and_next_arrival_is_exposed(self):
         result = calculate_occupancy(
@@ -157,6 +167,9 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                             "arrival": "2026-08-20",
                             "departure": "2026-08-25",
                             "apartment": {"id": 42, "name": "Apartment"},
+                            "guest-name": "Harry Potter",
+                            "adults": 2,
+                            "children": 2,
                         }
                     ],
                 },
@@ -169,6 +182,9 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                             "arrival": "2026-09-01",
                             "departure": "2026-09-04",
                             "apartment": {"id": 42, "name": "Apartment"},
+                            "guest-name": "Hermione Granger",
+                            "adults": 1,
+                            "children": 0,
                         }
                     ],
                 },
@@ -189,6 +205,8 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             reservations = await client.async_get_reservations(42, date(2026, 8, 21))
 
         self.assertEqual([reservation.id for reservation in reservations], [10, 11])
+        self.assertEqual(reservations[0].guest_name, "Harry Potter")
+        self.assertEqual(reservations[0].guest_count, 4)
         self.assertEqual(len(session.calls), 2)
         url, query, headers = session.calls[0]
         self.assertEqual(url, "https://login.smoobu.com/api/reservations")

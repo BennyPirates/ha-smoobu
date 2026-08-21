@@ -1,8 +1,8 @@
 # Smoobu for Home Assistant
 
 Home Assistant custom integration for Smoobu reservations. It exposes whether
-the selected apartment is occupied and provides the next arrival and departure
-timestamps for automations.
+the selected apartment is rented out, the current guest count, and the current
+and next two reservations.
 
 ## Install with HACS
 
@@ -23,6 +23,12 @@ GitHub, issue reports, or configuration backups that are not protected.
 
 - `binary_sensor.<apartment>_occupied`: on while an active reservation covers
   the current date.
+- `sensor.<apartment>_rental_status`: `Rented out` or `Vacant` for display.
+- `sensor.<apartment>_guests`: current guests from the active Smoobu reservation;
+  adults, children, guest name, and reservation ID are attributes.
+- `sensor.<apartment>_upcoming_reservations`: number of current/future stays;
+  the `reservations` attribute contains up to three names, arrival dates,
+  departure dates, and guest counts.
 - `sensor.<apartment>_next_arrival`: next reservation arrival date/time.
 - `sensor.<apartment>_next_departure`: current reservation departure date/time.
 
