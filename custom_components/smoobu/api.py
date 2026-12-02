@@ -299,6 +299,14 @@ def _parse_guest(payload: Mapping[str, Any], guest_id: int) -> Guest:
     )
 
 
+def _message_created_at(payload: Mapping[str, Any]) -> str | None:
+    """Return the message timestamp; Smoobu sends it as ``createdAt``."""
+    for key in ("createdAt", "created_at", "created-at"):
+        if value := payload.get(key):
+            return str(value).strip() or None
+    return None
+
+
 def _parse_message(payload: Mapping[str, Any]) -> Message:
     """Parse one Smoobu reservation message."""
     return Message(
@@ -309,11 +317,7 @@ def _parse_message(payload: Mapping[str, Any]) -> Message:
             or None
         ),
         message_type=_optional_int_or_none(payload.get("type")),
-        created_at=(
-            str(payload.get("created_at") or payload.get("created-at")).strip()
-            if payload.get("created_at") or payload.get("created-at")
-            else None
-        ),
+        created_at=_message_created_at(payload),
     )
 
 

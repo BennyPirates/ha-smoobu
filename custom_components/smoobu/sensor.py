@@ -113,7 +113,7 @@ class SmoobuGuestSensor(SmoobuEntity, SensorEntity):
         return guest.display_name if guest else "No guest"
 
     @property
-    def extra_state_attributes(self) -> dict[str, int | str | None | list[str]]:
+    def extra_state_attributes(self) -> dict[str, int | str | list[str] | None]:
         data = self.coordinator.data
         guest = data.focus_guest
         reservation = data.focus_reservation
@@ -194,7 +194,7 @@ class SmoobuMessagesSensor(SmoobuEntity, SensorEntity):
         return len(self.coordinator.data.messages)
 
     @property
-    def extra_state_attributes(self) -> dict[str, int | str | None | list[dict]]:
+    def extra_state_attributes(self) -> dict[str, int | str | list[dict] | None]:
         data = self.coordinator.data
         reservation = data.focus_reservation
         guest = data.focus_guest

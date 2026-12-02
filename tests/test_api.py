@@ -247,6 +247,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                             "subject": "Welcome",
                             "message": "Welcome to the apartment",
                             "type": 2,
+                            "createdAt": "2026-11-16 15:22:06",
                         }
                     ],
                 },
@@ -261,6 +262,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(guest.emails, ("harry@example.test",))
         self.assertEqual(messages[0].subject, "Welcome")
         self.assertEqual(messages[0].message_type, 2)
+        self.assertEqual(messages[0].created_at, "2026-11-16 15:22:06")
         self.assertEqual(
             session.calls[1][0],
             "https://login.smoobu.com/api/reservations/10/messages",
