@@ -15,15 +15,34 @@
         "data": {
           "apartment_id": "Apartment"
         }
+      },
+      "reauth_confirm": {
+        "title": "Renew Smoobu credentials",
+        "description": "Smoobu rejected the stored credentials for {apartment}. Create a new Label and Secret in Smoobu under Settings → Advanced → API Keys and enter them here.",
+        "data": {
+          "api_key": "Label",
+          "api_secret": "Secret"
+        }
+      },
+      "reconfigure": {
+        "title": "Change Smoobu credentials",
+        "description": "Enter a new Label and Secret for {apartment}.",
+        "data": {
+          "api_key": "Label",
+          "api_secret": "Secret"
+        }
       }
     },
     "error": {
       "invalid_auth": "The Label or Secret was rejected.",
       "cannot_connect": "Unable to connect to Smoobu.",
-      "no_apartments": "No apartments were returned by Smoobu."
+      "no_apartments": "No apartments were returned by Smoobu.",
+      "apartment_missing": "These credentials cannot see the configured apartment."
     },
     "abort": {
-      "already_configured": "This apartment is already configured."
+      "already_configured": "This apartment is already configured.",
+      "reauth_successful": "Credentials updated. The integration reloads now.",
+      "reconfigure_successful": "Credentials updated. The integration reloads now."
     }
   }
 }

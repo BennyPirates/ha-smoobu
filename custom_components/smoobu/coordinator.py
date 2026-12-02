@@ -7,10 +7,18 @@ from dataclasses import replace
 from datetime import timedelta
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import Guest, OccupancyData, SmoobuClient, SmoobuError, calculate_occupancy
+from .api import (
+    Guest,
+    OccupancyData,
+    SmoobuAuthError,
+    SmoobuClient,
+    SmoobuError,
+    calculate_occupancy,
+)
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,6 +45,8 @@ class SmoobuCoordinator(DataUpdateCoordinator[OccupancyData]):
             reservations = await self.client.async_get_reservations(
                 self.apartment_id, today
             )
+        except SmoobuAuthError as error:
+            raise ConfigEntryAuthFailed(str(error)) from error
         except SmoobuError as error:
             raise UpdateFailed(str(error)) from error
         data = calculate_occupancy(reservations, self.apartment_id, today)

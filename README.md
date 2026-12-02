@@ -19,6 +19,14 @@ Create the HMAC credentials in Smoobu under **Settings → Advanced → API Keys
 The Secret is shown only once by Smoobu. Never put either credential in
 GitHub, issue reports, or configuration backups that are not protected.
 
+## Renewing credentials
+
+If Smoobu rejects the stored Label and Secret (expired or revoked key), Home
+Assistant shows a **Reauthenticate** prompt for the Smoobu entry. Create a new
+key in Smoobu and enter it there; the entry reloads with the new credentials
+and all entities keep their IDs. To swap credentials proactively, use
+**Reconfigure** in the entry's menu.
+
 ## Entities
 
 - `binary_sensor.<apartment>_occupied`: on while an active reservation covers

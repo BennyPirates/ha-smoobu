@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -18,6 +20,15 @@ from .const import (
     DOMAIN,
 )
 
+CREDENTIALS_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_API_KEY): str,
+        vol.Required(CONF_API_SECRET): selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+        ),
+    }
+)
+
 
 class SmoobuConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle Smoobu setup."""
@@ -29,40 +40,34 @@ class SmoobuConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._credentials: dict[str, str] = {}
         self._apartments: list[Apartment] = []
 
+    async def _async_validate(self, user_input: dict) -> str | None:
+        """Check credentials; return an error key or None."""
+        self._client = SmoobuClient(
+            async_get_clientsession(self.hass),
+            user_input[CONF_API_KEY],
+            user_input[CONF_API_SECRET],
+        )
+        try:
+            self._apartments = await self._client.async_get_apartments()
+        except SmoobuAuthError:
+            return "invalid_auth"
+        except SmoobuError:
+            return "cannot_connect"
+        if not self._apartments:
+            return "no_apartments"
+        return None
+
     async def async_step_user(self, user_input: dict | None = None) -> FlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            self._client = SmoobuClient(
-                async_get_clientsession(self.hass),
-                user_input[CONF_API_KEY],
-                user_input[CONF_API_SECRET],
-            )
-            try:
-                self._apartments = await self._client.async_get_apartments()
-            except SmoobuAuthError:
-                errors["base"] = "invalid_auth"
-            except SmoobuError:
-                errors["base"] = "cannot_connect"
-            else:
-                if not self._apartments:
-                    errors["base"] = "no_apartments"
-                else:
-                    self._credentials = user_input
-                    return await self.async_step_apartment()
+            error = await self._async_validate(user_input)
+            if error is None:
+                self._credentials = user_input
+                return await self.async_step_apartment()
+            errors["base"] = error
 
         return self.async_show_form(
-            step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_API_KEY): str,
-                    vol.Required(CONF_API_SECRET): selector.TextSelector(
-                        selector.TextSelectorConfig(
-                            type=selector.TextSelectorType.PASSWORD
-                        )
-                    ),
-                }
-            ),
-            errors=errors,
+            step_id="user", data_schema=CREDENTIALS_SCHEMA, errors=errors
         )
 
     async def async_step_apartment(self, user_input: dict | None = None) -> FlowResult:
@@ -101,8 +106,53 @@ class SmoobuConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             ),
         )
 
-    @staticmethod
-    @callback
-    def async_get_options_flow(config_entry: config_entries.ConfigEntry):
-        """Return the options flow factory."""
-        return None
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> FlowResult:
+        """Smoobu rejected the stored credentials."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict | None = None
+    ) -> FlowResult:
+        """Ask for a new Label and Secret."""
+        return await self._async_step_new_credentials(
+            "reauth_confirm", self._get_reauth_entry(), user_input
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict | None = None
+    ) -> FlowResult:
+        """Replace the Label and Secret of a working entry."""
+        return await self._async_step_new_credentials(
+            "reconfigure", self._get_reconfigure_entry(), user_input
+        )
+
+    async def _async_step_new_credentials(
+        self,
+        step_id: str,
+        entry: config_entries.ConfigEntry,
+        user_input: dict | None,
+    ) -> FlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            error = await self._async_validate(user_input)
+            apartment_id = int(entry.data[CONF_APARTMENT_ID])
+            if error is None and all(a.id != apartment_id for a in self._apartments):
+                error = "apartment_missing"
+            if error is None:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={
+                        CONF_API_KEY: user_input[CONF_API_KEY],
+                        CONF_API_SECRET: user_input[CONF_API_SECRET],
+                    },
+                )
+            errors["base"] = error
+
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(
+                CREDENTIALS_SCHEMA, {CONF_API_KEY: entry.data.get(CONF_API_KEY)}
+            ),
+            description_placeholders={"apartment": entry.title},
+            errors=errors,
+        )
